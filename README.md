@@ -4,6 +4,8 @@
 
 <img width="1310" height="486" alt="image" src="https://github.com/user-attachments/assets/0e92f4e1-313d-4803-bf52-b39b9bc5d4fe" />
 
+<img width="1189" height="485" alt="image" src="https://github.com/user-attachments/assets/014ed4ae-caa1-47f7-848a-48a3e303bb68" />
+
 Automated hourly pipeline built on **n8n Cloud**, **Google Gemini API**, and **Google Sheets** to monitor live SEC EDGAR **Form 424B5** prospectus supplements, deduplicate previously processed filings, score equity dilution risk (0–100), and upsert results into a tracking sheet with an executive dashboard.
 
 ## Architecture & Flow
