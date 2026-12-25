@@ -1,0 +1,574 @@
+{
+  "name": "PROD: Live SEC EDGAR Dilution & Risk Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "8c535562-bf17-441e-b176-ac65722c00d6",
+      "name": "Schedule Trigger (Every 1 Hour)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -640,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=424B5&company=&dateb=&owner=include&start=0&count=10&output=atom",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "KhalidGamalResearch khalidjamal203030@gmail.com"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f335975e-bc7a-4dea-b9d3-d70fef80f2ef",
+      "name": "Fetch Live SEC 424B5 Feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -400,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.data || JSON.stringify($input.first().json);\nconst entries = [...raw.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/gi)].slice(0, 5);\nreturn entries.map((m) => {\n  const entry = m[1];\n  const title = (entry.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [, 'Unknown Filing'])[1].trim();\n  const link = (entry.match(/<link[^>]*href=\"([^\"]+)\"/i) || [, ''])[1].trim();\n  const summary = (entry.match(/<summary[^>]*>([\\s\\S]*?)<\\/summary>/i) || [, ''])[1].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n  const updated = (entry.match(/<updated>([\\s\\S]*?)<\\/updated>/i) || [, ''])[1].trim();\n  return { json: { filing_title: title, filing_url: link, filing_summary: summary, filing_date: updated, source: 'SEC EDGAR Live Atom Feed' } };\n});"
+      },
+      "id": "b3a455bd-7621-494b-b392-c4c78da59dec",
+      "name": "Parse Latest SEC Filing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1m6elwXI7hgYQF7IOPmjQgrqOA3s3x15ZoPsrtxMwRfw",
+          "mode": "list",
+          "cachedResultName": "SEC Dilution Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1m6elwXI7hgYQF7IOPmjQgrqOA3s3x15ZoPsrtxMwRfw/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1m6elwXI7hgYQF7IOPmjQgrqOA3s3x15ZoPsrtxMwRfw/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "a5059294-29d7-4c39-8745-3acf33091e4f",
+      "name": "Read Existing Filings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        144,
+        -16
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MvT8MtPY6jBYJdb5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const seen = new Set($input.all().map((i) => i.json['SEC URL']).filter(Boolean));\nconst fresh = [];\nfor (const item of $('Parse Latest SEC Filing').all()) {\n  const url = item.json.filing_url;\n  if (url && !seen.has(url)) {\n    seen.add(url);\n    fresh.push({ json: item.json });\n  }\n}\nreturn fresh;"
+      },
+      "id": "ce7c3a3d-35d8-4300-8aca-0c165e626af7",
+      "name": "Skip Already Processed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a senior SEC filings & dilution analyst auditing live SEC EDGAR filings (Ask Edgar style).\n\nAnalyze this live filing pulled directly from SEC.gov:\nTitle: {{ $json.filing_title }}\nDate: {{ $json.filing_date }}\nURL: {{ $json.filing_url }}\nSummary: {{ $json.filing_summary }}\n\nReturn ONLY a valid raw JSON object (no markdown, no backticks) with these exact keys:\n{\n  \"company_and_form\": \"string\",\n  \"dilution_risk_score\": number (0 to 100),\n  \"event_type\": \"ATM Offering | Prospectus Supplement | Warrant/Convertible | Shelf | Routine\",\n  \"baby_shelf_check\": \"Flagged | Standard | Needs Full Filing Review\",\n  \"executive_brief\": \"string (2 concise sentences)\",\n  \"recommended_action\": \"string\"\n}",
+        "options": {
+          "systemMessage": "Always output strict valid JSON only. Think like a senior financial automation engineer."
+        }
+      },
+      "id": "00fc9760-b815-460e-a3c0-e89085047014",
+      "name": "AI Financial Auditor Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        672,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "3f2ed125-1eb0-4512-beb7-920bae5e56bc",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        672,
+        0
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JYEFoQI340xlES9g",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const filings = $('Skip Already Processed').all();\nreturn $input.all().map((item, i) => {\n  const filing = (filings[i] || filings[0]).json;\n  const raw = String(item.json.output || '{}');\n  let parsed;\n  try {\n    parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));\n  } catch (e) {\n    parsed = {\n      company_and_form: filing.filing_title,\n      dilution_risk_score: 50,\n      event_type: 'Needs Manual Review',\n      baby_shelf_check: 'Needs Full Filing Review',\n      executive_brief: raw,\n      recommended_action: 'Inspect raw SEC URL'\n    };\n  }\n  parsed.sec_url = filing.filing_url;\n  parsed.processed_at = new Date().toISOString();\n  return { json: parsed };\n});"
+      },
+      "id": "2255b55d-1f7e-4899-a710-61e0e8d1c24c",
+      "name": "Validate & Structure JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.dilution_risk_score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c00ad4b8-c743-455f-942d-77c8c8cfd81c",
+      "name": "Risk Score >= 70?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "h1",
+              "name": "priority",
+              "value": "HIGH RISK DILUTION ALERT",
+              "type": "string"
+            },
+            {
+              "id": "h2",
+              "name": "company",
+              "value": "={{ $json.company_and_form }}",
+              "type": "string"
+            },
+            {
+              "id": "h3",
+              "name": "risk_score",
+              "value": "={{ $json.dilution_risk_score }}",
+              "type": "number"
+            },
+            {
+              "id": "h4",
+              "name": "brief",
+              "value": "={{ $json.executive_brief }}",
+              "type": "string"
+            },
+            {
+              "id": "h5",
+              "name": "sec_url",
+              "value": "={{ $json.sec_url }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4c108439-3138-4f2e-9806-301fef148ef6",
+      "name": "High Risk Alert (Slack/Email Ready)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1408,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1m6elwXI7hgYQF7IOPmjQgrqOA3s3x15ZoPsrtxMwRfw",
+          "mode": "list",
+          "cachedResultName": "SEC Dilution Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1m6elwXI7hgYQF7IOPmjQgrqOA3s3x15ZoPsrtxMwRfw/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1m6elwXI7hgYQF7IOPmjQgrqOA3s3x15ZoPsrtxMwRfw/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Priority": "={{ $json.priority }}",
+            "Company": "={{ $json.company }}",
+            "Risk Score": "={{ $json.risk_score }}",
+            "Brief": "={{ $json.brief }}",
+            "SEC URL": "={{ $json.sec_url }}",
+            "Processed At": "={{ $now.setZone('Africa/Cairo').toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "matchingColumns": [
+            "SEC URL"
+          ],
+          "schema": [
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Risk Score",
+              "displayName": "Risk Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Brief",
+              "displayName": "Brief",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SEC URL",
+              "displayName": "SEC URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processed At",
+              "displayName": "Processed At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "0d228b92-4775-4fbe-a2e3-71f266e68de9",
+      "name": "Append or update row in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1632,
+        -144
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MvT8MtPY6jBYJdb5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "l1",
+              "name": "priority",
+              "value": "ROUTINE LOG",
+              "type": "string"
+            },
+            {
+              "id": "l2",
+              "name": "company",
+              "value": "={{ $json.company_and_form }}",
+              "type": "string"
+            },
+            {
+              "id": "l3",
+              "name": "risk_score",
+              "value": "={{ $json.dilution_risk_score }}",
+              "type": "number"
+            },
+            {
+              "id": "l4",
+              "name": "brief",
+              "value": "={{ $json.executive_brief }}",
+              "type": "string"
+            },
+            {
+              "id": "l5",
+              "name": "sec_url",
+              "value": "={{ $json.sec_url }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "644346d4-96ce-4d78-beb5-b536f6bc0ea6",
+      "name": "Routine Log (Sheets Ready)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1408,
+        96
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger (Every 1 Hour)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Live SEC 424B5 Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Live SEC 424B5 Feed": {
+      "main": [
+        [
+          {
+            "node": "Parse Latest SEC Filing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Latest SEC Filing": {
+      "main": [
+        [
+          {
+            "node": "Read Existing Filings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Existing Filings": {
+      "main": [
+        [
+          {
+            "node": "Skip Already Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Already Processed": {
+      "main": [
+        [
+          {
+            "node": "AI Financial Auditor Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Financial Auditor Agent": {
+      "main": [
+        [
+          {
+            "node": "Validate & Structure JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Financial Auditor Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Structure JSON": {
+      "main": [
+        [
+          {
+            "node": "Risk Score >= 70?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risk Score >= 70?": {
+      "main": [
+        [
+          {
+            "node": "High Risk Alert (Slack/Email Ready)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Routine Log (Sheets Ready)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Risk Alert (Slack/Email Ready)": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Routine Log (Sheets Ready)": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "081b17c3-c7f4-4d59-986d-97fe010eef2e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6b276fae98c9457898d9dd644ed27b46d53f1e79f5eef9a77d9444f71a7a8575"
+  },
+  "nodeGroups": [
+    {
+      "id": "a0a0ba0f-edae-4ed6-8f88-9c5962c20179",
+      "name": "Fetch latest filings",
+      "nodeIds": [
+        "f335975e-bc7a-4dea-b9d3-d70fef80f2ef",
+        "b3a455bd-7621-494b-b392-c4c78da59dec"
+      ],
+      "description": "Pulls the 5 newest 424B5 filings from SEC EDGAR every hour and extracts title, link and date"
+    },
+    {
+      "id": "481baa51-27a2-4d66-be43-0b81dad43c5d",
+      "name": "Skip processed filings",
+      "nodeIds": [
+        "a5059294-29d7-4c39-8745-3acf33091e4f",
+        "ce7c3a3d-35d8-4300-8aca-0c165e626af7"
+      ],
+      "description": "Compares filings to SEC URLs already in the sheet so Gemini only sees new ones"
+    },
+    {
+      "id": "a3e3e94f-8930-4a8b-8507-75e73fec3031",
+      "name": "Score dilution risk",
+      "nodeIds": [
+        "00fc9760-b815-460e-a3c0-e89085047014",
+        "3f2ed125-1eb0-4512-beb7-920bae5e56bc",
+        "2255b55d-1f7e-4899-a710-61e0e8d1c24c"
+      ],
+      "description": "Gemini rates each new filing 0-100 for dilution risk and the result is cleaned into structured fields"
+    },
+    {
+      "id": "18c373e9-c13b-4cba-ae1d-cb84686ad601",
+      "name": "Route and log",
+      "nodeIds": [
+        "c00ad4b8-c743-455f-942d-77c8c8cfd81c",
+        "4c108439-3138-4f2e-9806-301fef148ef6",
+        "644346d4-96ce-4d78-beb5-b536f6bc0ea6",
+        "0d228b92-4775-4fbe-a2e3-71f266e68de9"
+      ],
+      "description": "Labels filings high-risk (70+) or routine and upserts each into the sheet by SEC URL"
+    }
+  ],
+  "id": "qWCdJeQvJtZNrbPt",
+  "tags": []
+}
